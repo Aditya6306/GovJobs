@@ -5,7 +5,7 @@ Independent Indian recruitment information portal. Not affiliated with the Gover
 ## First working version (source code)
 
 - React + Vite, React Router, responsive CSS; public pages use React server-side rendering in production, with metadata and sitemap.
-- Spring Boot 3.5, Java 21, Spring Security, JDBC, PostgreSQL and Flyway.
+- Spring Boot 3.5, Java 21, Spring Security, JDBC, MySQL 8.4 LTS and Flyway.
 - Protected admin dashboard at /admin; session authentication, CSRF checks, review evidence, approve/reject, scanner status and logs.
 - Official-source scanner with robots.txt checks, HTTPS host allowlists, size limits, PDF/HTML extraction, duplicate detection by document hash, AI evidence checks and revision approval.
 - Initial sources: UPSC examinations, recruitment and updates, SSC notice board, IBPS updates. The scanner examines a bounded number of relevant links and never bypasses access restrictions. Dynamic/blocked pages may yield no results; coverage is not exhaustive.
@@ -13,12 +13,12 @@ Independent Indian recruitment information portal. Not affiliated with the Gover
 
 ## Local setup (Windows PowerShell)
 
-Prerequisites: Java 21, Maven 3.9+, Node.js 22+, Docker Desktop.
+Prerequisites: Java 21, Maven 3.9+, Node.js 22+, MySQL Server 8.4 LTS (MySQL 8.0 is also supported by this schema). MySQL Workbench is optional for database administration. Docker Desktop is optional.
 
-1. Copy .env.example to .env and replace both database password values with the same strong password. Set a unique admin password of at least 16 characters. Keep SESSION_SECURE=false only for localhost.
+1. Copy .env.example to .env. Set DB_USER and DB_PASSWORD to your MySQL account, and set a unique admin password of at least 16 characters. Keep SESSION_SECURE=false only for localhost. For a local MySQL installation, use Workbench to execute `CREATE DATABASE IF NOT EXISTS govjobs CHARACTER SET utf8mb4;`. The account needs schema creation and read/write privileges on govjobs; Flyway creates the tables automatically. Do not use a global administrator account in production.
+   If you prefer Docker instead, set MYSQL_PASSWORD and DB_PASSWORD to the same strong password, set MYSQL_ROOT_PASSWORD to a different strong password, and run `docker compose up -d db`. Do not run both database servers on port 3306.
 2. From the repository root run:
    ```powershell
-   docker compose up -d db
    Get-Content .env | ForEach-Object {
      if ($_ -match '^([^#=]+)=(.*)$') {
        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
@@ -41,9 +41,15 @@ For production-like SSR testing, run npm run build and npm start in frontend, th
 
 Before enabling automated retrieval, review each configured source's terms and applicable access policies. Set AI_API_KEY to an OpenAI-compatible provider key and choose a supported AI_MODEL. Set CRAWL_ENABLED=true in the backend environment and restart. The scanner runs every 30 minutes by default, or can be started manually in the admin dashboard. It queues drafts; it does not publish. Review the original document and extracted fields, then approve or reject. The provider may charge for usage. No key should ever be committed.
 
+## Database migration note
+
+The project has switched from PostgreSQL to MySQL before production deployment. Use a fresh MySQL database. An existing PostgreSQL database or Docker volume is not converted or deleted automatically; any existing data needs a separate migration. If you previously copied .env.example, update DB_URL, DB_USER and DB_PASSWORD manually using the new example. Do not overwrite an existing .env with secrets.
+
 ## Tests
 
 `cd backend && mvn test`
+
+The MySQL integration tests run in GitHub Actions against a dedicated `govjobs_test` database. To run them locally, provision that separate database, set `RUN_MYSQL_TESTS=true`, `TEST_DB_URL`, `TEST_DB_USER` and `TEST_DB_PASSWORD`, then run Maven tests. Never point the integration tests at production.
 
 `cd frontend && npm install && npm test && npm run build`
 

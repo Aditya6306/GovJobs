@@ -1,18 +1,19 @@
 services:
   db:
-    image: postgres:17
+    image: mysql:8.4
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-govjobs}
-      POSTGRES_USER: ${POSTGRES_USER:-govjobs}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-govjobs}
+      MYSQL_USER: ${MYSQL_USER:-govjobs}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:3306:3306"
     volumes:
-      - govjobs-data:/var/lib/postgresql/data
+      - govjobs-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-govjobs} -d ${POSTGRES_DB:-govjobs}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 12
 volumes:
-  govjobs-data:
+  govjobs-mysql-data:

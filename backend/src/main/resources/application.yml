@@ -9,7 +9,7 @@ server:
         same-site: strict
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/govjobs}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/govjobs?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USER:govjobs}
     password: ${DB_PASSWORD}
   jackson:

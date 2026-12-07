@@ -14,8 +14,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 @Service
 public class DiscoveryService {
- private static final Pattern NOTICE=Pattern.compile("recruit|vacanc|advertisement|exam(?:ination)? notice|admit card|e-admit|hall ticket|result|answer key",Pattern.CASE_INSENSITIVE);
- private static final Pattern SENSITIVE=Pattern.compile("result|admit.card|hall.ticket|merit.list|shortlist|selected candidates",Pattern.CASE_INSENSITIVE);
+ private static final Pattern NOTICE=Pattern.compile("recruit|vacanc|advertisement|exam(?:ination)? notice|admit card|e-admit|hall ticket|call letter|result|answer key|provisional allotment|scores of",Pattern.CASE_INSENSITIVE);
+ private static final Pattern SENSITIVE=Pattern.compile("result|admit.card|hall.ticket|call.letter|merit.list|shortlist|selected candidates|provisional allotment|scores of|marks information|applicants.? list|interview schedule|roll number",Pattern.CASE_INSENSITIVE);
  private final OfficialFetcher fetcher;private final AiExtractor ai;private final NoticeStore store;private final boolean enabled;
  private final AtomicBoolean running=new AtomicBoolean();
  private final java.util.concurrent.ExecutorService manualExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -39,19 +39,13 @@ public class DiscoveryService {
     int drafts=0,failed=0,checked=0;
     try{
      var page=fetcher.fetch(source.url(),source);
-     var doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),source.url());
-     Map<String,String> candidates=new LinkedHashMap<>();
-     for(var a:doc.select("a[href]")){
-      String url=a.absUrl("href").split("#",2)[0];String label=AiExtractor.normalized(a.text());
-      if(url.equals(source.url())||label.isBlank()||!fetcher.allowedUrl(url,source)||!NOTICE.matcher(label).find())continue;
-      candidates.putIfAbsent(url,label);
-      if(candidates.size()>=20)break;
-     }
+     var doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),page.finalUrl());
+     Map<String,String> candidates=candidates(doc,source,fetcher);
      for(var entry:candidates.entrySet()){
       checked++;
-      try{if(ingest(source,entry.getKey(),entry.getValue()))drafts++;}
+      try{if(ingest(source,entry.getKey(),entry.getValue()))drafts++; else store.log(source.name(),"Candidate not drafted: duplicate, unsupported document, or AI validation rejected");}
       catch(InterruptedException ex){Thread.currentThread().interrupt();return;}
-      catch(Exception ex){failed++;store.log(source.name(),"Candidate skipped: "+ex.getClass().getSimpleName());}
+      catch(Exception ex){failed++;store.log(source.name(),"Candidate skipped: "+describe(ex));}
      }
      store.log(source.name(),"Checked "+checked+" links; "+drafts+" new drafts; "+failed+" failures. Empty scans may indicate a dynamic or changed website.");
     }catch(InterruptedException ex){Thread.currentThread().interrupt();return;}
@@ -59,8 +53,36 @@ public class DiscoveryService {
    }
   }finally{running.set(false);}
  }
+ static String describe(Exception ex){
+  if(ex instanceof OfficialFetcher.FetchFailure)return ex.getMessage();
+  if(ex instanceof javax.net.ssl.SSLException)return "TLS/SSL connection failed; certificate validation remains enabled";
+  if(ex instanceof java.net.http.HttpTimeoutException)return "Official website request timed out";
+  if(ex instanceof org.springframework.web.client.RestClientResponseException api)return "AI provider HTTP "+api.getStatusCode().value();
+  if(ex instanceof org.springframework.web.client.ResourceAccessException)return "AI provider connection failed";
+  return ex.getClass().getSimpleName();
+ }
+ static Map<String,String> candidates(Document doc,OfficialSources.Source source,OfficialFetcher fetcher){
+  doc.select("script,style,nav,header,footer").remove();
+  var main=doc.selectFirst("main,article");
+  var root=main==null?doc:main;
+  Map<String,String> candidates=new LinkedHashMap<>();
+  for(var a:root.select("a[href]")){
+   String url=a.absUrl("href").split("#",2)[0];
+   String label=AiExtractor.normalized(a.text());
+   if(!NOTICE.matcher(label).find()){
+    var row=a.closest("tr");
+    if(row!=null && url.toLowerCase(Locale.ROOT).matches(".*\\.pdf(?:[?].*)?"))label=AiExtractor.normalized(row.text());
+   }
+   if(url.equals(source.url())||url.equals(doc.location())||label.length()<20||label.length()>250||!fetcher.allowedUrl(url,source)||!NOTICE.matcher(label).find())continue;
+   if(label.matches("(?i).*(fraudulent websites|caution notice|uploading documents).*"))continue;
+   candidates.putIfAbsent(url,label);
+   if(candidates.size()>=20)break;
+  }
+  return candidates;
+ }
  private boolean ingest(OfficialSources.Source source,String url,String label)throws Exception{
   var page=fetcher.fetch(url,source);
+  url=page.finalUrl();
   String text;List<String> links=new ArrayList<>();
   boolean sensitive=SENSITIVE.matcher(label).find();
   if(sensitive){
@@ -68,7 +90,7 @@ public class DiscoveryService {
    text=label;
   }else if(page.contentType().toLowerCase(Locale.ROOT).contains("pdf")||url.toLowerCase(Locale.ROOT).endsWith(".pdf")){
    try(var pdf=Loader.loadPDF(page.bytes())){
-    if(pdf.getNumberOfPages()>50)throw new IllegalArgumentException("Document too large for automated review");
+    if(pdf.getNumberOfPages()>50)throw new OfficialFetcher.FetchFailure("PDF exceeds page limit; manual review needed");
     var stripper=new PDFTextStripper();
     text=label+" "+stripper.getText(pdf);
    }
@@ -83,7 +105,8 @@ public class DiscoveryService {
    }
   }else return false;
   String evidence=AiExtractor.normalized(text);
-  if(evidence.length()<20||evidence.length()>45000)return false;
+  if(evidence.length()<20)return false;
+  if(evidence.length()>45000)throw new OfficialFetcher.FetchFailure("Document exceeds AI evidence limit; manual review needed");
   String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()));
   if(store.seen(url,hash))return false;
   var extracted=ai.extract(evidence,links);

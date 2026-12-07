@@ -9,6 +9,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.http.HttpMethod;
 @Configuration
 public class SecurityConfig {
+ @Bean BCryptPasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder();}
  @Bean UserDetailsService users(@Value("${govjobs.admin.username}") String user,@Value("${govjobs.admin.password}") String password) {
   if(password.length()<16 || password.startsWith("replace-with")) throw new IllegalStateException("Set a unique admin password of at least 16 characters");
   return new InMemoryUserDetailsManager(User.withUsername(user).password(new BCryptPasswordEncoder().encode(password)).roles("ADMIN").build());

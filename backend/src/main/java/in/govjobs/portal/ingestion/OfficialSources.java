@@ -9,6 +9,9 @@ public final class OfficialSources {
   new Source("UPSC recruitment","https://www.upsc.gov.in/advertisements/",Set.of("www.upsc.gov.in","upsc.gov.in","cms.upsc.gov.in","upsconline.nic.in")),
   new Source("UPSC updates","https://www.upsc.gov.in/home/",Set.of("www.upsc.gov.in","upsc.gov.in","cms.upsc.gov.in","upsconline.nic.in")),
   new Source("SSC notice board","https://ssc.gov.in/home/notice-board",Set.of("ssc.gov.in")),
-  new Source("IBPS updates","https://www.ibps.in/index.php/crp-updates/",Set.of("www.ibps.in","ibps.in"))
+  new Source("IBPS updates","https://www.ibps.in/index.php/crp-updates/",Set.of("www.ibps.in","ibps.in","ibpsreg.ibps.in")),
+  new Source("IBPS recruitment","https://www.ibps.in/index.php/recruitment/",Set.of("www.ibps.in","ibps.in","ibpsreg.ibps.in")),
+  new Source("ISRO opportunities","https://www.isro.gov.in/CurrentOpportunities.html",Set.of("www.isro.gov.in","isro.gov.in","new1.isro.gov.in")),
+  new Source("NTA careers","https://www.eoi.nta.gov.in/careers/",Set.of("www.eoi.nta.gov.in","eoi.nta.gov.in"))
  );
 }

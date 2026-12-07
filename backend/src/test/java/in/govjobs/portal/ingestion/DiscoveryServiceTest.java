@@ -11,6 +11,10 @@ class DiscoveryServiceTest {
   assertEquals(2,candidates.size());
   assertTrue(candidates.containsKey("https://www.upsc.gov.in/ad.pdf"));
  }
+ @Test void extractsExamDocumentFromTable(){
+  var doc=Jsoup.parse("<main><table><tr><td>Combined Defence Services Examination (I), 2027</td><td><a href='/exam.pdf'>View</a></td></tr></table></main>",source.url());
+  assertTrue(DiscoveryService.candidates(doc,source,fetcher).containsKey("https://www.upsc.gov.in/exam.pdf"));
+ }
  @Test void allowsOnlyApprovedHttpsRedirects()throws Exception{
   assertEquals("https://upsc.gov.in/notice",fetcher.redirectTarget(source.url(),"https://upsc.gov.in/notice",source));
   assertThrows(OfficialFetcher.FetchFailure.class,()->fetcher.redirectTarget(source.url(),"https://example.org/notice",source));

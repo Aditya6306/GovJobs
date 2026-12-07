@@ -14,7 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 @Service
 public class DiscoveryService {
- private static final Pattern NOTICE=Pattern.compile("recruit|vacanc|advertisement|exam(?:ination)? notice|admit card|e-admit|hall ticket|call letter|result|answer key|provisional allotment|scores of",Pattern.CASE_INSENSITIVE);
+ private static final Pattern NOTICE=Pattern.compile("recruit|vacanc|advertisement|exam(?:ination)?(?: notice| notification)?|admit card|e-admit|hall ticket|call letter|result|answer key|provisional allotment|scores of",Pattern.CASE_INSENSITIVE);
  private static final Pattern SENSITIVE=Pattern.compile("result|admit.card|hall.ticket|call.letter|merit.list|shortlist|selected candidates|provisional allotment|scores of|marks information|applicants.? list|interview schedule|roll number",Pattern.CASE_INSENSITIVE);
  private final OfficialFetcher fetcher;private final AiExtractor ai;private final NoticeStore store;private final boolean enabled;
  private final AtomicBoolean running=new AtomicBoolean();
@@ -49,12 +49,13 @@ public class DiscoveryService {
      }
      store.log(source.name(),"Checked "+checked+" links; "+drafts+" new drafts; "+failed+" failures. Empty scans may indicate a dynamic or changed website.");
     }catch(InterruptedException ex){Thread.currentThread().interrupt();return;}
-    catch(Exception ex){store.log(source.name(),"Source failed: "+ex.getClass().getSimpleName());}
+    catch(Exception ex){store.log(source.name(),"Source failed: "+describe(ex));}
    }
   }finally{running.set(false);}
  }
  static String describe(Exception ex){
   if(ex instanceof OfficialFetcher.FetchFailure)return ex.getMessage();
+  if(ex instanceof javax.net.ssl.SSLHandshakeException)return "TLS handshake failed; check Java trust store, server certificate and network settings";
   if(ex instanceof javax.net.ssl.SSLException)return "TLS/SSL connection failed; certificate validation remains enabled";
   if(ex instanceof java.net.http.HttpTimeoutException)return "Official website request timed out";
   if(ex instanceof org.springframework.web.client.RestClientResponseException api)return "AI provider HTTP "+api.getStatusCode().value();
@@ -73,7 +74,7 @@ public class DiscoveryService {
     var row=a.closest("tr");
     if(row!=null && url.toLowerCase(Locale.ROOT).matches(".*\\.pdf(?:[?].*)?"))label=AiExtractor.normalized(row.text());
    }
-   if(url.equals(source.url())||url.equals(doc.location())||label.length()<20||label.length()>250||!fetcher.allowedUrl(url,source)||!NOTICE.matcher(label).find())continue;
+   if(url.equals(source.url())||url.equals(doc.location())||label.length()<12||label.length()>1000||!fetcher.allowedUrl(url,source)||!NOTICE.matcher(label).find())continue;
    if(label.matches("(?i).*(fraudulent websites|caution notice|uploading documents).*"))continue;
    candidates.putIfAbsent(url,label);
    if(candidates.size()>=20)break;

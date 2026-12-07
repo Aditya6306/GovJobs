@@ -9,6 +9,7 @@ export default function Admin(){
  }
  async function check(){try{await request('/api/admin/me');setAuth(true);await refresh();}catch(e){if(e.status===401||e.status===403)setAuth(false);else setError('Unable to connect to the admin API.');}}
  useEffect(()=>{check();},[]);
+ useEffect(()=>{if(!auth||!data?.discovery.running)return;const timer=setInterval(()=>refresh().catch(()=>{}),10000);return()=>clearInterval(timer);},[auth,data?.discovery.running]);
  async function action(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);if(e.status===401)setAuth(false);}finally{setBusy(false);}}
  function login(e){e.preventDefault();const form=new FormData(e.currentTarget);action(async()=>{await mutate('/api/admin/login',new URLSearchParams(form));setAuth(true);await refresh();});}
  if(auth===null)return <p role="status">{error||'Checking administrator session…'}</p>;

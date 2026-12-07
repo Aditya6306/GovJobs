@@ -1,7 +1,7 @@
 export async function request(path,options={}){
  const res=await fetch(path,{credentials:'same-origin',...options});
  if(!res.ok){const error=new Error('Request failed ('+res.status+')');error.status=res.status;throw error;}
- if(res.status===204)return null;
+ if(res.status===204||res.status===202)return null;
  return res.json();
 }
 export async function mutate(path,body){

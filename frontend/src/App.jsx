@@ -30,7 +30,7 @@ export function Details({notice:n,review=false}){
  return <article className="panel details"><h1>{n.title}</h1><p className="muted">{n.sourceName} · {n.kind.replaceAll('_',' ')}</p>
  {n.details?.deadlineIso&&<p>Application deadline: {n.details.deadlineIso}</p>}
  <h2>Important information</h2><dl>{Object.entries(labels).filter(([key])=>n.kind==='JOB'||n.details?.[key]).map(([key,label])=><React.Fragment key={key}><dt>{label}</dt><dd>{n.details?.[key]||'See official notification'}</dd></React.Fragment>)}</dl>
- <h2>Official links</h2><div className="links"><OfficialLink href={n.sourceUrl}>Official notification / source ↗</OfficialLink>{n.details?.applyUrl&&<OfficialLink href={n.details.applyUrl}>{n.kind==='JOB'?'Apply on official website':'Official access / download'} ↗</OfficialLink>}</div>
+ <h2>Official links</h2><div className="links"><OfficialLink href={n.sourceUrl}>Official notification / source ↗</OfficialLink>{n.details?.applyUrl&&<OfficialLink href={n.details.applyUrl}>{n.kind==='JOB'?'Application / recruitment link':'Official access / download'} ↗</OfficialLink>}</div>
  <p className="muted">Always confirm dates, eligibility and instructions on the official source. {review?'This is an unpublished draft.':''}</p></article>;
 }
 function PublicContent({data}){

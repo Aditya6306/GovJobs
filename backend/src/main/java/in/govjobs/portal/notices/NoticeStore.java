@@ -15,7 +15,7 @@ public class NoticeStore {
  private JsonNode parse(String s){try{return json.readTree(s);}catch(Exception e){throw new IllegalStateException(e);}}
  private final RowMapper<Notice> mapper=(r,i)->new Notice(r.getObject("id",UUID.class),r.getString("source_name"),r.getString("source_url"),r.getString("title"),r.getString("kind"),parse(r.getString("details")),r.getTimestamp("created_at").toInstant(),r.getTimestamp("published_at")==null?null:r.getTimestamp("published_at").toInstant());
  public List<Notice> published(String kind,String q,int page,int size){
-  return db.query("SELECT * FROM notices WHERE status='PUBLISHED' AND (?='' OR kind=?) AND (?='' OR strpos(lower(title || ' ' || source_name || ' ' || details::text),lower(?))>0) ORDER BY published_at DESC,id LIMIT ? OFFSET ?",mapper,kind,kind,q,q,size+1,page*size);
+  return db.query("SELECT * FROM notices WHERE status='PUBLISHED' AND (?='' OR kind=?) AND (? <> 'JOB' OR kind <> 'JOB' OR jsonb_extract_path_text(details,'deadlineIso') IS NULL OR jsonb_extract_path_text(details,'deadlineIso') >= to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD')) AND (?='' OR strpos(lower(title || ' ' || source_name || ' ' || details::text),lower(?))>0) ORDER BY published_at DESC,id LIMIT ? OFFSET ?",mapper,kind,kind,kind,q,q,size+1,page*size);
  }
  public Notice detail(UUID id){return db.query("SELECT * FROM notices WHERE id=? AND status='PUBLISHED'",mapper,id).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));}
  public List<Map<String,Object>> pending(){return db.query("SELECT * FROM notices WHERE status='PENDING' ORDER BY created_at DESC LIMIT 200",(r,i)->Map.of("notice",mapper.mapRow(r,i),"evidence",r.getString("evidence")));}

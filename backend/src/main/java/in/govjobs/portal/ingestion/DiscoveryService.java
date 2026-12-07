@@ -18,12 +18,21 @@ public class DiscoveryService {
  private static final Pattern SENSITIVE=Pattern.compile("result|admit.card|hall.ticket|merit.list|shortlist|selected candidates",Pattern.CASE_INSENSITIVE);
  private final OfficialFetcher fetcher;private final AiExtractor ai;private final NoticeStore store;private final boolean enabled;
  private final AtomicBoolean running=new AtomicBoolean();
+ private final java.util.concurrent.ExecutorService manualExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
+ @jakarta.annotation.PreDestroy public void stop(){manualExecutor.shutdownNow();}
+ public boolean requestScan(){
+  if(!enabled||!ai.enabled()||!running.compareAndSet(false,true))return false;
+  try{manualExecutor.execute(this::runScan);return true;}catch(RuntimeException ex){running.set(false);throw ex;}
+ }
  public DiscoveryService(OfficialFetcher fetcher,AiExtractor ai,NoticeStore store,@Value("${govjobs.crawl.enabled}") boolean enabled){this.fetcher=fetcher;this.ai=ai;this.store=store;this.enabled=enabled;}
  public Map<String,Object> status(){return Map.of("enabled",enabled,"aiConfigured",ai.enabled(),"running",running.get(),"sources",OfficialSources.ALL);}
  @Scheduled(fixedDelayString="${govjobs.crawl.interval}",initialDelay=15000)
  public void scheduled(){if(enabled&&ai.enabled())scan();}
  public void scan(){
   if(!enabled||!ai.enabled()||!running.compareAndSet(false,true))return;
+  runScan();
+ }
+ private void runScan(){
   try{
    fetcher.startScan();
    for(var source:OfficialSources.ALL){

@@ -54,6 +54,9 @@ public class AiExtractor {
    String value=normalized(parsed.path(field).asText());
    if(!value.isEmpty()&&value.length()<=1800&&evidence.contains(value))details.put(field,value);
   }
+  if(kind.equals("JOB")&&details.has("deadline")){
+   DeadlineParser.parse(details.get("deadline").asText()).ifPresent(date->details.put("deadlineIso",date.toString()));
+  }
   String url=parsed.path("applyUrl").asText();
   if(candidateUrls.contains(url))details.put("applyUrl",url);
   return Optional.of(new Extracted(title,kind,details,evidence));

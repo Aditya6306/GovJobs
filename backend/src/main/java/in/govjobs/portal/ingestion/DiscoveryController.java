@@ -9,10 +9,10 @@ public class DiscoveryController {
  private final DiscoveryService discovery;
  public DiscoveryController(DiscoveryService discovery){this.discovery=discovery;}
  @GetMapping public Map<String,Object> status(){return discovery.status();}
- @PostMapping("/scan") @ResponseStatus(HttpStatus.NO_CONTENT) public void scan(){
+ @PostMapping("/scan") @ResponseStatus(HttpStatus.ACCEPTED) public void scan(){
   var status=discovery.status();
   if(!Boolean.TRUE.equals(status.get("enabled"))||!Boolean.TRUE.equals(status.get("aiConfigured")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Enable crawling and configure AI first");
   if(Boolean.TRUE.equals(status.get("running")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Scan already running");
-  discovery.scan();
+  if(!discovery.requestScan())throw new ResponseStatusException(HttpStatus.CONFLICT,"Scan already running");
  }
 }

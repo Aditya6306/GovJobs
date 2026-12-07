@@ -85,15 +85,21 @@ public class DiscoveryService {
   var page=fetcher.fetch(url,source);
   url=page.finalUrl();
   String text;List<String> links=new ArrayList<>();
+  boolean partial=false;
   boolean sensitive=SENSITIVE.matcher(label).find();
   if(sensitive){
    // Avoid sending candidate-level result and admit-card data to the model.
    text=label;
   }else if(page.contentType().toLowerCase(Locale.ROOT).contains("pdf")||url.toLowerCase(Locale.ROOT).endsWith(".pdf")){
    try(var pdf=Loader.loadPDF(page.bytes())){
-    if(pdf.getNumberOfPages()>50)throw new OfficialFetcher.FetchFailure("PDF exceeds page limit; manual review needed");
     var stripper=new PDFTextStripper();
+    int pages=pdf.getNumberOfPages();
+    // Keep resource use bounded; long advertisements are reviewed with explicit partial evidence.
+    int last=Math.min(pages,50);
+    if(pages>50){last=12;partial=true;}
+    stripper.setStartPage(1);stripper.setEndPage(last);
     text=label+" "+stripper.getText(pdf);
+    if(partial)store.log(source.name(),"Long PDF ("+pages+" pages): processing first "+last+" pages; full document requires review");
    }
   }else if(page.contentType().toLowerCase(Locale.ROOT).contains("html")){
    Document doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),url);
@@ -107,12 +113,17 @@ public class DiscoveryService {
   }else return false;
   String evidence=AiExtractor.normalized(text);
   if(evidence.length()<20)return false;
-  if(evidence.length()>45000)throw new OfficialFetcher.FetchFailure("Document exceeds AI evidence limit; manual review needed");
+  if(evidence.length()>45000){evidence=evidence.substring(0,45000);partial=true;}
+  // Do not send likely candidate lists to a third-party AI provider even when the link is ambiguous.
+  if(!sensitive && Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(evidence).find()){
+   evidence=AiExtractor.normalized(label);partial=true;
+  }
   String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()));
   if(store.seen(url,hash))return false;
   var extracted=ai.extract(evidence,links);
   if(extracted.isEmpty())return false;
   var e=extracted.get();
+  if(partial)e.details().put("partialEvidence",true);
   return store.draft(source.name(),url,hash,e.title(),e.kind(),e.details(),e.evidence());
  }
 }

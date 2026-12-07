@@ -38,11 +38,29 @@ public class AiExtractor {
   """;
   var payload=Map.of("model",model,"response_format",Map.of("type","json_object"),"max_tokens",1800,
    "messages",List.of(Map.of("role","system","content",system),Map.of("role","user","content",json.writeValueAsString(Map.of("sourceText",evidence,"candidateUrls",candidateUrls)))));
-  JsonNode result=client.post().uri("/chat/completions").contentType(MediaType.APPLICATION_JSON).body(payload).retrieve().body(JsonNode.class);
+  JsonNode result=callWithRetry(payload);
   if(result==null)throw new IllegalStateException("Empty AI response");
   JsonNode parsed=json.readTree(result.path("choices").path(0).path("message").path("content").asText());
   return validate(parsed,evidence,candidateUrls);
  }
+ private JsonNode callWithRetry(Object payload)throws InterruptedException{
+  for(int attempt=0;;attempt++){
+   try{return client.post().uri("/chat/completions").contentType(MediaType.APPLICATION_JSON).body(payload).retrieve().body(JsonNode.class);}
+   catch(org.springframework.web.client.RestClientResponseException ex){
+    int status=ex.getStatusCode().value();
+    if(attempt>=2||!retryable(status))throw ex;
+    long delay=2000L << attempt;
+    var headers=ex.getResponseHeaders();
+    if(headers!=null && headers.getFirst("Retry-After")!=null){
+     String retry=headers.getFirst("Retry-After");
+     try{long seconds=Long.parseLong(retry.trim());if(seconds>30)throw ex;delay=Math.max(delay,Math.max(0,seconds)*1000);}
+     catch(NumberFormatException invalid){throw ex;}
+    }
+    Thread.sleep(delay);
+   }
+  }
+ }
+ static boolean retryable(int status){return status==502||status==503||status==504;}
  Optional<Extracted> validate(JsonNode parsed,String evidence,List<String> candidateUrls){
   if(parsed==null)return Optional.empty();
   String kind=parsed.path("kind").asText();String title=normalized(parsed.path("title").asText());

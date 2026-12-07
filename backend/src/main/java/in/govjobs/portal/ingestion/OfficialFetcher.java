@@ -22,7 +22,15 @@ public class OfficialFetcher {
   }catch(Exception e){return false;}
  }
  private HttpResponse<InputStream> request(String url)throws Exception{
-  return http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(25)).header("User-Agent",AGENT+"/1.0").header("Accept","text/html,application/pdf,text/plain").GET().build(),HttpResponse.BodyHandlers.ofInputStream());
+  var request=HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(25)).header("User-Agent",AGENT+"/1.0").header("Accept","text/html,application/pdf,text/plain").GET().build();
+  for(int attempt=0;;attempt++){
+   try{return http.send(request,HttpResponse.BodyHandlers.ofInputStream());}
+   catch(javax.net.ssl.SSLHandshakeException ex){throw ex;}
+   catch(javax.net.ssl.SSLException | java.net.http.HttpTimeoutException ex){
+    if(attempt>=1)throw ex;
+    Thread.sleep(2000);
+   }
+  }
  }
  private static boolean redirect(int status){return Set.of(301,302,303,307,308).contains(status);}
  String redirectTarget(String url,String location,OfficialSources.Source source)throws FetchFailure{

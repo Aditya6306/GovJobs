@@ -6,6 +6,10 @@ import java.util.List;
 class AiExtractorTest {
  private final ObjectMapper json=new ObjectMapper();
  private final AiExtractor ai=new AiExtractor(json,"","https://api.openai.com/v1","test");
+ @Test void retriesTemporaryProviderFailuresOnly(){
+  assertTrue(AiExtractor.retryable(503));assertTrue(AiExtractor.retryable(502));assertTrue(AiExtractor.retryable(504));
+  assertFalse(AiExtractor.retryable(429));assertFalse(AiExtractor.retryable(401));assertFalse(AiExtractor.retryable(403));
+ }
  @Test void rejectsInventedTitle()throws Exception{
   var data=json.readTree("{\"kind\":\"JOB\",\"title\":\"Fake recruitment\"}");
   assertTrue(ai.validate(data,"Official examination notice",List.of()).isEmpty());

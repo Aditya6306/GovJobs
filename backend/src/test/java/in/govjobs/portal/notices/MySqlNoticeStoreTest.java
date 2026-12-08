@@ -102,4 +102,16 @@ class MySqlNoticeStoreTest {
   assertEquals("Verified degree",store.detail(approved).details().path("eligibility").asText());
   assertThrows(ResponseStatusException.class,()->store.detail(old));
  }
+ @Test void cachedExtractionRequiresExactUrlAndHashAndExcludesRejected(){
+  String url="https://example.invalid/"+UUID.randomUUID()+"/notice.pdf";
+  String title="Official PDF recruitment";
+  String hash="5".repeat(64);
+  assertTrue(draft(url,hash,title,null));
+  var match=store.extractedDocument(url,hash).orElseThrow();
+  assertEquals(title,((Notice)match.get("notice")).title());
+  assertTrue(store.extractedDocument(url,"6".repeat(64)).isEmpty());
+  assertTrue(store.extractedDocument(url+"?different",hash).isEmpty());
+  store.review(pendingId(url,title),false,"test-admin");
+  assertTrue(store.extractedDocument(url,hash).isEmpty());
+ }
 }

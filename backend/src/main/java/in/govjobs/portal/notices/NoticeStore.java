@@ -72,6 +72,11 @@ public class NoticeStore {
   db.update("UPDATE notices SET status='SUPERSEDED' WHERE id=? AND status='PENDING'",id.toString());
   return true;
  }
+ /** Reuse extraction only for the exact official URL and identical document bytes.
+  * Rejected and superseded documents are intentionally excluded. */
+ public Optional<Map<String,Object>> extractedDocument(String url,String contentHash){
+  return db.query("SELECT * FROM notices WHERE source_key=? AND content_hash=? AND kind='JOB' AND status IN ('PENDING','PUBLISHED')", (r,i)->Map.<String,Object>of("notice",mapper.mapRow(r,i),"evidence",r.getString("evidence")),sourceKey(url),contentHash).stream().findFirst();
+ }
  public boolean seen(String url,String hash){return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM notices WHERE source_key=? AND content_hash=?)",Boolean.class,sourceKey(url),hash));}
  @Transactional public boolean draft(String name,String url,String hash,String title,String kind,JsonNode details,String evidence){
   String key=sourceKey(url);

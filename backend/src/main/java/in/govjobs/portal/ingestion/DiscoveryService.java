@@ -35,6 +35,7 @@ public class DiscoveryService {
  private void runScan(){
   try{
    fetcher.startScan();
+   store.log("Discovery","Scan started");
    enrichVerifiedApplications();
    for(var source:OfficialSources.ALL){
     int drafts=0,failed=0,checked=0;
@@ -56,6 +57,7 @@ public class DiscoveryService {
     }catch(InterruptedException ex){Thread.currentThread().interrupt();return;}
     catch(Exception ex){store.log(source.name(),"Source failed: "+describe(ex));}
    }
+   store.log("Discovery","Scan completed");
   }catch(InterruptedException ex){
    Thread.currentThread().interrupt();
   }finally{running.set(false);}
@@ -148,6 +150,28 @@ public class DiscoveryService {
   }
   return used;
  }
+ private Optional<AiExtractor.Extracted> extractOrReuse(OfficialFetcher.Page page,String pdfText,String applicationUrl,String sourceName)throws Exception{
+  String documentHash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()));
+  var cached=store.extractedDocument(page.finalUrl(),documentHash);
+  if(cached.isPresent()){
+   var n=(in.govjobs.portal.notices.Notice)cached.get().get("notice");
+   String evidence=(String)cached.get().get("evidence");
+   if(n.details() instanceof com.fasterxml.jackson.databind.node.ObjectNode fields){
+    var candidate=fields.deepCopy();
+    candidate.put("title",n.title());candidate.put("kind",n.kind());
+    var result=ai.validate(candidate,evidence,List.of(applicationUrl));
+    if(result.isPresent()){
+     var details=result.get().details();
+     if(details.hasNonNull("eligibility")&&(details.hasNonNull("vacancies")||details.hasNonNull("ageLimit")||details.hasNonNull("applicationFee"))){
+      if(fields.path("partialEvidence").asBoolean())details.put("partialEvidence",true);
+      store.log(sourceName,"Reusing evidence-validated extraction of identical official PDF");
+      return result;
+     }
+    }
+   }
+  }
+  return ai.extract(pdfText,List.of(applicationUrl));
+ }
  private boolean enrichMatched(Map<String,Object> row,AdvertisementLinks.Match match)throws InterruptedException{
   var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
   String original=(String)row.get("evidence");
@@ -165,7 +189,7 @@ public class DiscoveryService {
    if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
    String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
    if(store.seen(notice.sourceUrl(),hash))return false;
-   var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
+   var extracted=extractOrReuse(page,pdfText,notice.sourceUrl(),match.source().name());
    if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate recruitment PDF");
    var e=extracted.get();var details=e.details();
    if(!details.hasNonNull("eligibility")||(!details.hasNonNull("vacancies")&&!details.hasNonNull("ageLimit")&&!details.hasNonNull("applicationFee")))throw new OfficialFetcher.FetchFailure("Matched PDF lacks validated eligibility or other core fields");
@@ -205,7 +229,7 @@ public class DiscoveryService {
     if(Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
     String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
    if(store.seen(notice.sourceUrl(),hash))continue;
-   var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
+   var extracted=extractOrReuse(page,pdfText,notice.sourceUrl(),source.name());
     if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate matched recruitment PDF");
     var e=extracted.get();var details=e.details();
     if(!details.hasNonNull("eligibility")||(!details.hasNonNull("vacancies")&&!details.hasNonNull("ageLimit")&&!details.hasNonNull("applicationFee")))throw new OfficialFetcher.FetchFailure("Matched PDF extraction incomplete; existing draft preserved");
@@ -272,6 +296,7 @@ public class DiscoveryService {
   if(extracted.isEmpty())return false;
   var e=extracted.get();
   if(partial)e.details().put("partialEvidence",true);
+  if(e.kind().equals("JOB")&&!sensitive&&(page.contentType().toLowerCase(Locale.ROOT).contains("pdf")||AdvertisementLinks.pdf(url)))e.details().put("officialNotificationUrl",url);
   if(e.kind().equals("JOB")&&"ibpsreg.ibps.in".equalsIgnoreCase(java.net.URI.create(url).getHost())){
    e.details().put("applicationOnly",true);
    e.details().put("applyUrl",url);

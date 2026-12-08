@@ -35,13 +35,15 @@ public class DiscoveryService {
  private void runScan(){
   try{
    fetcher.startScan();
+   enrichVerifiedApplications();
    for(var source:OfficialSources.ALL){
     int drafts=0,failed=0,checked=0;
     try{
      var page=fetcher.fetch(source.url(),source);
      var doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),page.finalUrl());
      Set<String> enriched=new HashSet<>();
-     if(source.name().equals("SBI current openings"))enriched=enrichPendingSbi(doc,source);
+     enriched=enrichApplicationsFromIndex(doc,source);
+     if(source.name().equals("SBI current openings"))enriched.addAll(enrichPendingSbi(doc,source));
      Map<String,String> candidates=candidates(doc,source,fetcher);
      candidates.keySet().removeAll(enriched);
      for(var entry:candidates.entrySet()){
@@ -99,6 +101,56 @@ public class DiscoveryService {
     && label.toLowerCase(Locale.ROOT).contains("english");
   }catch(RuntimeException ex){return false;}
 
+ }
+ private void enrichVerifiedApplications()throws InterruptedException{
+  for(var row:store.pendingApplicationJobs()){
+   var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
+   var match=AdvertisementLinks.verified(notice.sourceUrl());
+   if(match.isPresent())enrichMatched(row,match.get());
+  }
+ }
+ private Set<String> enrichApplicationsFromIndex(Document doc,OfficialSources.Source source)throws InterruptedException{
+  Set<String> used=new HashSet<>();
+  for(var row:store.pendingApplicationJobs()){
+   var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
+   var match=AdvertisementLinks.onIndex(doc,source,fetcher,notice.sourceUrl());
+   if(match.isPresent()&&enrichMatched(row,match.get()))used.add(match.get().pdf());
+  }
+  return used;
+ }
+ private boolean enrichMatched(Map<String,Object> row,AdvertisementLinks.Match match)throws InterruptedException{
+  var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
+  String original=(String)row.get("evidence");
+  try{
+   var page=fetcher.fetch(match.pdf(),match.source());
+   String pdfText;boolean partial;
+   try(var pdf=Loader.loadPDF(page.bytes())){
+    int pages=pdf.getNumberOfPages();
+    var stripper=new PDFTextStripper();stripper.setSortByPosition(true);
+    stripper.setStartPage(1);stripper.setEndPage(Math.min(pages,30));
+    pdfText=AiExtractor.normalized(stripper.getText(pdf));partial=pages>30;
+   }
+   if(!AdvertisementLinks.confirms(pdfText,match,notice.sourceUrl(),notice.title()))throw new OfficialFetcher.FetchFailure("PDF identity could not be confirmed");
+   if(Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
+   if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
+   var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
+   if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate recruitment PDF");
+   var e=extracted.get();var details=e.details();
+   if(!details.hasNonNull("eligibility")||(!details.hasNonNull("vacancies")&&!details.hasNonNull("ageLimit")&&!details.hasNonNull("applicationFee")))throw new OfficialFetcher.FetchFailure("Matched PDF lacks validated eligibility or other core fields");
+   details.put("officialNotificationUrl",page.finalUrl());
+   details.put("applyUrl",notice.sourceUrl());
+   details.put("enriched",true);
+   if(partial)details.put("partialEvidence",true);
+   for(String field:List.of("applicationStart","deadline","deadlineIso")){
+    if(notice.details().hasNonNull(field))details.set(field,notice.details().get(field));
+   }
+   String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+   String evidence="Original application page: "+notice.sourceUrl()+"\n"+original+"\n\nMatched official advertisement: "+page.finalUrl()+"\n"+e.evidence();
+   boolean saved=store.replacePending(notice.id(),hash,details,evidence);
+   if(saved)store.log(match.source().name(),"Enriched pending draft using full official advertisement: "+notice.title());
+   return saved;
+  }catch(InterruptedException ex){throw ex;}
+  catch(Exception ex){store.log(match.source().name(),"Enrichment skipped: "+describe(ex));return false;}
  }
  private Set<String> enrichPendingSbi(Document index,OfficialSources.Source source)throws InterruptedException{
   Set<String> used=new HashSet<>();

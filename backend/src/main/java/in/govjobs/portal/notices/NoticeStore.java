@@ -36,6 +36,21 @@ public class NoticeStore {
  }
  public Notice detail(UUID id){return db.query("SELECT * FROM notices WHERE id=? AND status='PUBLISHED'",mapper,id.toString()).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));}
  public List<Map<String,Object>> pending(){return db.query("SELECT * FROM notices WHERE status='PENDING' ORDER BY created_at DESC,id LIMIT 200",(r,i)->Map.of("notice",mapper.mapRow(r,i),"evidence",r.getString("evidence")));}
+ public List<Map<String,Object>> pendingApplicationJobs(){
+  return db.query("SELECT * FROM notices WHERE status='PENDING' AND kind='JOB' AND source_url LIKE 'https://ibpsreg.ibps.in/%' AND JSON_EXTRACT(details,'$.officialNotificationUrl') IS NULL ORDER BY created_at DESC LIMIT 12",(r,i)->Map.of("notice",mapper.mapRow(r,i),"evidence",r.getString("evidence")));
+ }
+ @Transactional(isolation=Isolation.READ_COMMITTED) public boolean replacePending(UUID id,String hash,JsonNode details,String evidence){
+  var keys=db.query("SELECT source_key FROM notices WHERE id=?",(r,i)->r.getString(1),id.toString());
+  if(keys.isEmpty())return false;
+  String key=keys.getFirst();
+  db.queryForObject("SELECT source_key FROM notice_sources WHERE source_key=? FOR UPDATE",String.class,key);
+  var rows=db.query("SELECT * FROM notices WHERE id=? AND status='PENDING' AND JSON_EXTRACT(details,'$.officialNotificationUrl') IS NULL FOR UPDATE",mapper,id.toString());
+  if(rows.isEmpty())return false;
+  var n=rows.getFirst();
+  db.update("INSERT INTO notices(id,source_key,source_name,source_url,content_hash,title,kind,details,evidence) VALUES(?,?,?,?,?,?,?,?,?)",UUID.randomUUID().toString(),key,n.sourceName(),n.sourceUrl(),hash,n.title(),n.kind(),details.toString(),evidence);
+  db.update("UPDATE notices SET status='SUPERSEDED' WHERE id=? AND status='PENDING'",id.toString());
+  return true;
+ }
  public boolean seen(String url,String hash){return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM notices WHERE source_key=? AND content_hash=?)",Boolean.class,sourceKey(url),hash));}
  @Transactional public boolean draft(String name,String url,String hash,String title,String kind,JsonNode details,String evidence){
   String key=sourceKey(url);

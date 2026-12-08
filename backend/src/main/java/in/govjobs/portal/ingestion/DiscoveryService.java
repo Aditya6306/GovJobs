@@ -40,7 +40,10 @@ public class DiscoveryService {
     try{
      var page=fetcher.fetch(source.url(),source);
      var doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),page.finalUrl());
+     Set<String> enriched=new HashSet<>();
+     if(source.name().equals("SBI current openings"))enriched=enrichPendingSbi(doc,source);
      Map<String,String> candidates=candidates(doc,source,fetcher);
+     candidates.keySet().removeAll(enriched);
      for(var entry:candidates.entrySet()){
       checked++;
       try{if(ingest(source,entry.getKey(),entry.getValue()))drafts++; else store.log(source.name(),"Candidate not drafted: duplicate, unsupported document, or AI validation rejected");}
@@ -96,6 +99,49 @@ public class DiscoveryService {
     && label.toLowerCase(Locale.ROOT).contains("english");
   }catch(RuntimeException ex){return false;}
 
+ }
+ private Set<String> enrichPendingSbi(Document index,OfficialSources.Source source)throws InterruptedException{
+  Set<String> used=new HashSet<>();
+  for(var row:store.pendingApplicationJobs()){
+   var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
+   String original=(String)row.get("evidence");
+   var match=SbiAdvertisementMatcher.match(index,source,fetcher,notice.sourceUrl(),original);
+   if(match.isEmpty())continue;
+   var found=match.get();
+   try{
+    var page=fetcher.fetch(found.pdf(),source);
+    String pdfText;boolean partial;
+    try(var pdf=Loader.loadPDF(page.bytes())){
+     int pages=pdf.getNumberOfPages();
+     var stripper=new PDFTextStripper();stripper.setStartPage(1);stripper.setEndPage(Math.min(pages,30));
+     pdfText=AiExtractor.normalized(stripper.getText(pdf));partial=pages>30;
+    }
+    if(!found.number().equals(SbiAdvertisementMatcher.number(pdfText)))throw new OfficialFetcher.FetchFailure("Advertisement number did not match PDF");
+    if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
+    if(Pattern.compile("(?i)\\\\b(?:roll|registration)\\\\s*(?:no\\\\.?|number)\\\\s*[:.-]?\\\\s*\\\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
+    var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
+    if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate matched recruitment PDF");
+    var e=extracted.get();var details=e.details();
+    if(!details.hasNonNull("eligibility")||(!details.hasNonNull("vacancies")&&!details.hasNonNull("ageLimit")&&!details.hasNonNull("applicationFee")))throw new OfficialFetcher.FetchFailure("Matched PDF extraction incomplete; existing draft preserved");
+    details.put("advertisementNumber",found.number());
+    details.put("employer","State Bank of India");
+    details.put("officialNotificationUrl",page.finalUrl());
+    details.put("applyUrl",notice.sourceUrl());
+    details.put("enriched",true);
+    if(partial)details.put("partialEvidence",true);
+    for(String field:List.of("applicationStart","deadline","deadlineIso")){
+     if(notice.details().hasNonNull(field))details.set(field,notice.details().get(field));
+    }
+    String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+    String evidence="Original application page: "+notice.sourceUrl()+"\\n"+original+"\\n\\nMatched SBI advertisement: "+page.finalUrl()+"\\n"+e.evidence();
+    if(store.replacePending(notice.id(),hash,details,evidence)){
+     used.add(found.pdf());
+     store.log(source.name(),"Enriched pending application draft with matched official advertisement "+found.number());
+    }
+   }catch(InterruptedException ex){throw ex;}
+   catch(Exception ex){store.log(source.name(),"Enrichment skipped: "+describe(ex));}
+  }
+  return used;
  }
  private boolean ingest(OfficialSources.Source source,String url,String label)throws Exception{
   var page=fetcher.fetch(url,source);

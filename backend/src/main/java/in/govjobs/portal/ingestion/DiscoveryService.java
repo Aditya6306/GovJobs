@@ -56,6 +56,8 @@ public class DiscoveryService {
     }catch(InterruptedException ex){Thread.currentThread().interrupt();return;}
     catch(Exception ex){store.log(source.name(),"Source failed: "+describe(ex));}
    }
+  }catch(InterruptedException ex){
+   Thread.currentThread().interrupt();
   }finally{running.set(false);}
  }
  static String describe(Exception ex){

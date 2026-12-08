@@ -118,7 +118,7 @@ public class DiscoveryService {
     }
     if(!found.number().equals(SbiAdvertisementMatcher.number(pdfText)))throw new OfficialFetcher.FetchFailure("Advertisement number did not match PDF");
     if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
-    if(Pattern.compile("(?i)\\\\b(?:roll|registration)\\\\s*(?:no\\\\.?|number)\\\\s*[:.-]?\\\\s*\\\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
+    if(Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
     var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
     if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate matched recruitment PDF");
     var e=extracted.get();var details=e.details();
@@ -133,7 +133,7 @@ public class DiscoveryService {
      if(notice.details().hasNonNull(field))details.set(field,notice.details().get(field));
     }
     String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
-    String evidence="Original application page: "+notice.sourceUrl()+"\\n"+original+"\\n\\nMatched SBI advertisement: "+page.finalUrl()+"\\n"+e.evidence();
+    String evidence="Original application page: "+notice.sourceUrl()+"\n"+original+"\n\nMatched SBI advertisement: "+page.finalUrl()+"\n"+e.evidence();
     if(store.replacePending(notice.id(),hash,details,evidence)){
      used.add(found.pdf());
      store.log(source.name(),"Enriched pending application draft with matched official advertisement "+found.number());

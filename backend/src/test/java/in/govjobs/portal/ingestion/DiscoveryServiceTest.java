@@ -15,6 +15,12 @@ class DiscoveryServiceTest {
   var doc=Jsoup.parse("<main><table><tr><td>Combined Defence Services Examination (I), 2027</td><td><a href='/exam.pdf'>View</a></td></tr></table></main>",source.url());
   assertTrue(DiscoveryService.candidates(doc,source,fetcher).containsKey("https://www.upsc.gov.in/exam.pdf"));
  }
+ @Test void sbiPrefersEnglishAdvertisements(){
+  var sbi=OfficialSources.ALL.stream().filter(s->s.name().equals("SBI current openings")).findFirst().orElseThrow();
+  var doc=Jsoup.parse("<main><a href='/documents/77530/Detail_ADV.pdf/uuid'>English (864 KB)</a><a href='/documents/77530/Hindi_ADV.pdf/uuid'>Hindi</a><a href='https://ibpsreg.ibps.in/example/'>Apply online</a><a href='/documents/77530/BIODATA.pdf/uuid'>English</a></main>",sbi.url());
+  var found=DiscoveryService.candidates(doc,sbi,fetcher);
+  assertEquals(1,found.size());assertTrue(found.containsKey("https://sbi.bank.in/documents/77530/Detail_ADV.pdf/uuid"));
+ }
  @Test void allowsOnlyApprovedHttpsRedirects()throws Exception{
   assertEquals("https://upsc.gov.in/notice",fetcher.redirectTarget(source.url(),"https://upsc.gov.in/notice",source));
   assertThrows(OfficialFetcher.FetchFailure.class,()->fetcher.redirectTarget(source.url(),"https://example.org/notice",source));

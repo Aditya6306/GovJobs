@@ -70,6 +70,10 @@ public class DiscoveryService {
   for(var a:root.select("a[href]")){
    String url=a.absUrl("href").split("#",2)[0];
    String label=AiExtractor.normalized(a.text());
+   if(source.name().equals("SBI current openings")){
+    if(!sbiAdvertisement(source,url,label))continue;
+    label="Recruitment advertisement";
+   }
    if(!NOTICE.matcher(label).find()){
     var row=a.closest("tr");
     if(row!=null && url.toLowerCase(Locale.ROOT).matches(".*\\.pdf(?:[?].*)?"))label=AiExtractor.normalized(row.text());
@@ -81,6 +85,18 @@ public class DiscoveryService {
   }
   return candidates;
  }
+ // SBI publishes English advertisements under /documents/ with ADV in the filename.
+ // Do not follow generic application, biodata, interview schedule or image links from this source.
+ static boolean sbiAdvertisement(OfficialSources.Source source,String url,String label){
+  if(!source.name().equals("SBI current openings"))return false;
+  try{
+   var uri=java.net.URI.create(url);String host=uri.getHost();String path=uri.getPath().toLowerCase(Locale.ROOT);
+   return Set.of("sbi.bank.in","www.sbi.bank.in","sbi.co.in","www.sbi.co.in").contains(host)
+    && path.startsWith("/documents/") && path.matches(".*(?:adv|advertisement)[^/]*\\.pdf(?:/.*)?")
+    && label.toLowerCase(Locale.ROOT).contains("english");
+  }catch(RuntimeException ex){return false;}
+
+ }
  private boolean ingest(OfficialSources.Source source,String url,String label)throws Exception{
   var page=fetcher.fetch(url,source);
   url=page.finalUrl();
@@ -90,7 +106,7 @@ public class DiscoveryService {
   if(sensitive){
    // Avoid sending candidate-level result and admit-card data to the model.
    text=label;
-  }else if(page.contentType().toLowerCase(Locale.ROOT).contains("pdf")||url.toLowerCase(Locale.ROOT).endsWith(".pdf")){
+  }else if(page.contentType().toLowerCase(Locale.ROOT).contains("pdf")||java.net.URI.create(url).getPath().toLowerCase(Locale.ROOT).matches(".*\\.pdf(?:/.*)?")){
    try(var pdf=Loader.loadPDF(page.bytes())){
     var stripper=new PDFTextStripper();
     int pages=pdf.getNumberOfPages();
@@ -124,6 +140,10 @@ public class DiscoveryService {
   if(extracted.isEmpty())return false;
   var e=extracted.get();
   if(partial)e.details().put("partialEvidence",true);
+  if(e.kind().equals("JOB")&&"ibpsreg.ibps.in".equalsIgnoreCase(java.net.URI.create(url).getHost())){
+   e.details().put("applicationOnly",true);
+   e.details().put("applyUrl",url);
+  }
   return store.draft(source.name(),url,hash,e.title(),e.kind(),e.details(),e.evidence());
  }
 }

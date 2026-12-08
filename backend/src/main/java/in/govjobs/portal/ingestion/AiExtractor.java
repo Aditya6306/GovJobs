@@ -10,7 +10,7 @@ import org.springframework.web.client.RestClient;
 @Component
 public class AiExtractor {
  private static final Set<String> KINDS=Set.of("JOB","ADMIT_CARD","RESULT","ANSWER_KEY");
- private static final List<String> FIELDS=List.of("eligibility","vacancies","ageLimit","applicationFee","applicationStart","deadline","examDate","salary","selectionProcess","location","instructions");
+ private static final List<String> FIELDS=List.of("employer","advertisementNumber","eligibility","vacancies","ageLimit","applicationFee","applicationStart","deadline","examDate","salary","selectionProcess","location","instructions");
  private final RestClient client; private final ObjectMapper json; private final String model; private final boolean enabled;
  public AiExtractor(ObjectMapper json,@Value("${govjobs.ai.key}") String key,@Value("${govjobs.ai.base-url}") String base,@Value("${govjobs.ai.model}") String model){
   this.json=json;this.model=model;enabled=!key.isBlank();
@@ -30,7 +30,7 @@ public class AiExtractor {
   Return one JSON object only. kind is JOB, ADMIT_CARD, RESULT, ANSWER_KEY or SKIP.
   SKIP generic landing pages, unrelated announcements, ambiguous or multi-notice pages, and corrections without a self-contained notice.
   title must be a short exact contiguous excerpt identifying the specific recruitment/exam, not a generic heading.
-  For each of eligibility, vacancies, ageLimit, applicationFee, applicationStart, deadline, examDate, salary, selectionProcess, location, instructions:
+  For each of employer (the actual hiring organization, not the application host), advertisementNumber, eligibility, vacancies, ageLimit, applicationFee, applicationStart, deadline, examDate, salary, selectionProcess, location, instructions:
   return an exact contiguous excerpt from the supplied text, or null if absent. Never calculate, guess, translate or combine excerpts.
   For applyUrl return only a URL from candidateUrls clearly identified as relevant, otherwise null.
   Never reproduce personal data (names of candidates, roll numbers, addresses, phone numbers) or individual results.

@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router-dom';
 import {categories,loadPublic} from './api.js';
 import Admin from './Admin.jsx';
-const labels={eligibility:'Educational qualification / eligibility',vacancies:'Vacancies',ageLimit:'Age limit',applicationFee:'Application fee',applicationStart:'Application starts',deadline:'Last date to apply',examDate:'Exam date',salary:'Salary',selectionProcess:'Selection process',location:'Location',instructions:'Instructions'};
+const labels={employer:'Recruiting organization',advertisementNumber:'Advertisement number',eligibility:'Educational qualification / eligibility',vacancies:'Vacancies',ageLimit:'Age limit',applicationFee:'Application fee',applicationStart:'Application starts',deadline:'Last date to apply',examDate:'Exam date',salary:'Salary',selectionProcess:'Selection process',location:'Location',instructions:'Instructions'};
 export function OfficialLink({href,children}){
  if(typeof href!=='string'||!href.startsWith('https://'))return null;
  return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -30,8 +30,9 @@ export function Details({notice:n,review=false}){
  return <article className="panel details"><h1>{n.title}</h1><p className="muted">{n.sourceName} · {n.kind.replaceAll('_',' ')}</p>
  {n.details?.deadlineIso&&<p>Application deadline: {n.details.deadlineIso}</p>}
  {n.details?.partialEvidence&&<p className="muted" role="note">Only part of the official document was processed. Check the complete notification for missing details before acting.</p>}
+ {n.kind==='JOB'&&(n.details?.applicationOnly||n.sourceUrl?.startsWith('https://ibpsreg.ibps.in/'))&&<p role="note" className="muted">This source is an application portal, not necessarily the full advertisement. Verify eligibility, vacancies and fees on the recruiting organization's official website before applying or approving.</p>}
  <h2>Important information</h2><dl>{Object.entries(labels).filter(([key])=>n.kind==='JOB'||n.details?.[key]).map(([key,label])=><React.Fragment key={key}><dt>{label}</dt><dd>{n.details?.[key]||'See official notification'}</dd></React.Fragment>)}</dl>
- <h2>Official links</h2><div className="links"><OfficialLink href={n.sourceUrl}>Official notification / source ↗</OfficialLink>{n.details?.applyUrl&&<OfficialLink href={n.details.applyUrl}>{n.kind==='JOB'?'Application / recruitment link':'Official access / download'} ↗</OfficialLink>}</div>
+ <h2>Official links</h2><div className="links"><OfficialLink href={n.sourceUrl}>{n.details?.applicationOnly||n.sourceUrl?.startsWith("https://ibpsreg.ibps.in/")?"Official application / source ↗":"Official notification / source ↗"}</OfficialLink>{n.details?.applyUrl&&<OfficialLink href={n.details.applyUrl}>{n.kind==='JOB'?'Application / recruitment link':'Official access / download'} ↗</OfficialLink>}</div>
  <p className="muted">Always confirm dates, eligibility and instructions on the official source. {review?'This is an unpublished draft.':''}</p></article>;
 }
 function PublicContent({data}){

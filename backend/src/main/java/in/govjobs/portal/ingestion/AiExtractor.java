@@ -39,9 +39,18 @@ public class AiExtractor {
   var payload=Map.of("model",model,"response_format",Map.of("type","json_object"),"max_tokens",1800,
    "messages",List.of(Map.of("role","system","content",system),Map.of("role","user","content",json.writeValueAsString(Map.of("sourceText",evidence,"candidateUrls",candidateUrls)))));
   JsonNode result=callWithRetry(payload);
-  if(result==null)throw new IllegalStateException("Empty AI response");
-  JsonNode parsed=json.readTree(result.path("choices").path(0).path("message").path("content").asText());
+  if(result==null)throw new InvalidResponse("AI provider returned an empty response");
+  var choice=result.path("choices").path(0);
+  if("length".equals(choice.path("finish_reason").asText()))throw new InvalidResponse("AI response exceeded output token limit");
+  String content=choice.path("message").path("content").asText();
+  if(content.isBlank())throw new InvalidResponse("AI provider returned no extraction content");
+  JsonNode parsed;
+  try{parsed=json.readTree(content);}catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new InvalidResponse("AI provider returned invalid JSON");}
+  if(parsed==null||!parsed.isObject())throw new InvalidResponse("AI provider did not return a JSON object");
   return validate(parsed,evidence,candidateUrls);
+ }
+ static final class InvalidResponse extends RuntimeException{
+  InvalidResponse(String message){super(message);}
  }
  private JsonNode callWithRetry(Object payload)throws InterruptedException{
   for(int attempt=0;;attempt++){

@@ -79,4 +79,27 @@ class MySqlNoticeStoreTest {
   assertThrows(ResponseStatusException.class,()->store.detail(first));
   assertEquals(second,store.detail(second).id());
  }
+ @Test void publishedApplicationCanBeEnrichedWithoutAutomaticPublication(){
+  String url="https://ibpsreg.ibps.in/test-"+UUID.randomUUID()+"/";
+  String title="Published application notice";
+  assertTrue(draft(url,"1".repeat(64),title,null));
+  UUID old=pendingId(url,title);
+  store.review(old,true,"test-admin");
+  assertTrue(store.applicationJobsNeedingEnrichment().stream().anyMatch(row->((Notice)row.get("notice")).id().equals(old)));
+  var improved=json.createObjectNode().put("eligibility","Verified degree").put("officialNotificationUrl","https://example.invalid/advertisement.pdf");
+  assertTrue(store.createEnrichmentRevision(old,"2".repeat(64),improved,"Verified evidence"));
+  UUID next=pendingId(url,title);
+  assertEquals("Bachelor degree",store.detail(old).details().path("eligibility").asText());
+  assertThrows(ResponseStatusException.class,()->store.detail(next));
+  assertFalse(store.createEnrichmentRevision(old,"3".repeat(64),improved,"Duplicate revision"));
+  assertTrue(store.applicationJobsNeedingEnrichment().stream().noneMatch(row->((Notice)row.get("notice")).id().equals(old)));
+  store.review(next,false,"test-admin");
+  assertEquals(old,store.detail(old).id());
+  assertFalse(store.createEnrichmentRevision(old,"2".repeat(64),improved,"Previously rejected revision"));
+  assertTrue(store.createEnrichmentRevision(old,"4".repeat(64),improved,"New evidence"));
+  UUID approved=pendingId(url,title);
+  store.review(approved,true,"test-admin");
+  assertEquals("Verified degree",store.detail(approved).details().path("eligibility").asText());
+  assertThrows(ResponseStatusException.class,()->store.detail(old));
+ }
 }

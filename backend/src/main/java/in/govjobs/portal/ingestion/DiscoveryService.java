@@ -66,7 +66,9 @@ public class DiscoveryService {
   if(ex instanceof javax.net.ssl.SSLException)return "TLS/SSL connection failed; certificate validation remains enabled";
   if(ex instanceof java.net.http.HttpTimeoutException)return "Official website request timed out";
   if(ex instanceof org.springframework.web.client.RestClientResponseException api)return "AI provider HTTP "+api.getStatusCode().value();
-  if(ex instanceof org.springframework.web.client.ResourceAccessException)return "AI provider connection failed";
+  if(ex instanceof org.springframework.web.client.ResourceAccessException)return "AI provider connection or read timeout";
+  if(ex instanceof AiExtractor.InvalidResponse)return ex.getMessage();
+  if(ex instanceof org.springframework.web.client.RestClientException)return "AI provider response could not be read or decoded";
   return ex.getClass().getSimpleName();
  }
  static Map<String,String> candidates(Document doc,OfficialSources.Source source,OfficialFetcher fetcher){
@@ -105,8 +107,8 @@ public class DiscoveryService {
 
  }
  private void enrichVerifiedApplications()throws InterruptedException{
-  var rows=store.pendingApplicationJobs();
-  store.log("Enrichment","Checking "+rows.size()+" pending application drafts for full advertisements");
+  var rows=store.applicationJobsNeedingEnrichment();
+  store.log("Enrichment","Checking "+rows.size()+" pending or published application listings for full advertisements");
   for(var row:rows){
    var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
    String title=notice.title();
@@ -139,7 +141,7 @@ public class DiscoveryService {
  }
  private Set<String> enrichApplicationsFromIndex(Document doc,OfficialSources.Source source)throws InterruptedException{
   Set<String> used=new HashSet<>();
-  for(var row:store.pendingApplicationJobs()){
+  for(var row:store.applicationJobsNeedingEnrichment()){
    var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
    var match=AdvertisementLinks.onIndex(doc,source,fetcher,notice.sourceUrl());
    if(match.isPresent()&&enrichMatched(row,match.get()))used.add(match.get().pdf());
@@ -161,6 +163,8 @@ public class DiscoveryService {
    if(!AdvertisementLinks.confirms(pdfText,match,notice.sourceUrl(),notice.title()))throw new OfficialFetcher.FetchFailure("PDF identity could not be confirmed");
    if(Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
    if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
+   String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+   if(store.seen(notice.sourceUrl(),hash))return false;
    var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
    if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate recruitment PDF");
    var e=extracted.get();var details=e.details();
@@ -172,17 +176,17 @@ public class DiscoveryService {
    for(String field:List.of("applicationStart","deadline","deadlineIso")){
     if(notice.details().hasNonNull(field))details.set(field,notice.details().get(field));
    }
-   String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+
    String evidence="Original application page: "+notice.sourceUrl()+"\n"+original+"\n\nMatched official advertisement: "+page.finalUrl()+"\n"+e.evidence();
-   boolean saved=store.replacePending(notice.id(),hash,details,evidence);
-   if(saved)store.log(match.source().name(),"Enriched pending draft using full official advertisement: "+notice.title());
+   boolean saved=store.createEnrichmentRevision(notice.id(),hash,details,evidence);
+   if(saved)store.log(match.source().name(),"Enriched revision awaiting approval: "+notice.title());
    return saved;
   }catch(InterruptedException ex){throw ex;}
   catch(Exception ex){store.log(match.source().name(),"Enrichment skipped for "+notice.title()+": "+describe(ex));return false;}
  }
  private Set<String> enrichPendingSbi(Document index,OfficialSources.Source source)throws InterruptedException{
   Set<String> used=new HashSet<>();
-  for(var row:store.pendingApplicationJobs()){
+  for(var row:store.applicationJobsNeedingEnrichment()){
    var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
    String original=(String)row.get("evidence");
    var match=SbiAdvertisementMatcher.match(index,source,fetcher,notice.sourceUrl(),original);
@@ -199,7 +203,9 @@ public class DiscoveryService {
     if(!found.number().equals(SbiAdvertisementMatcher.number(pdfText)))throw new OfficialFetcher.FetchFailure("Advertisement number did not match PDF");
     if(pdfText.length()>45000){pdfText=pdfText.substring(0,45000);partial=true;}
     if(Pattern.compile("(?i)\\b(?:roll|registration)\\s*(?:no\\.?|number)\\s*[:.-]?\\s*\\d{5,}").matcher(pdfText).find())throw new OfficialFetcher.FetchFailure("Possible candidate data; PDF excluded from AI");
-    var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
+    String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+   if(store.seen(notice.sourceUrl(),hash))continue;
+   var extracted=ai.extract(pdfText,List.of(notice.sourceUrl()));
     if(extracted.isEmpty()||!extracted.get().kind().equals("JOB"))throw new OfficialFetcher.FetchFailure("AI could not validate matched recruitment PDF");
     var e=extracted.get();var details=e.details();
     if(!details.hasNonNull("eligibility")||(!details.hasNonNull("vacancies")&&!details.hasNonNull("ageLimit")&&!details.hasNonNull("applicationFee")))throw new OfficialFetcher.FetchFailure("Matched PDF extraction incomplete; existing draft preserved");
@@ -212,11 +218,11 @@ public class DiscoveryService {
     for(String field:List.of("applicationStart","deadline","deadlineIso")){
      if(notice.details().hasNonNull(field))details.set(field,notice.details().get(field));
     }
-    String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((notice.id()+"|"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(page.bytes()))).getBytes(StandardCharsets.UTF_8)));
+ 
     String evidence="Original application page: "+notice.sourceUrl()+"\n"+original+"\n\nMatched SBI advertisement: "+page.finalUrl()+"\n"+e.evidence();
-    if(store.replacePending(notice.id(),hash,details,evidence)){
+    if(store.createEnrichmentRevision(notice.id(),hash,details,evidence)){
      used.add(found.pdf());
-     store.log(source.name(),"Enriched pending application draft with matched official advertisement "+found.number());
+     store.log(source.name(),"Enriched revision awaiting approval for advertisement "+found.number());
     }
    }catch(InterruptedException ex){throw ex;}
    catch(Exception ex){store.log(source.name(),"Enrichment skipped: "+describe(ex));}

@@ -105,10 +105,36 @@ public class DiscoveryService {
 
  }
  private void enrichVerifiedApplications()throws InterruptedException{
-  for(var row:store.pendingApplicationJobs()){
+  var rows=store.pendingApplicationJobs();
+  store.log("Enrichment","Checking "+rows.size()+" pending application drafts for full advertisements");
+  for(var row:rows){
    var notice=(in.govjobs.portal.notices.Notice)row.get("notice");
+   String title=notice.title();
    var match=AdvertisementLinks.verified(notice.sourceUrl());
-   if(match.isPresent())enrichMatched(row,match.get());
+   if(match.isPresent()){
+    store.log("Enrichment","Known advertisement match: "+title);
+    if(enrichMatched(row,match.get()))continue;
+   }
+   try{
+    var source=OfficialSources.ALL.stream().filter(s->s.name().equals(notice.sourceName())&&fetcher.allowedUrl(notice.sourceUrl(),s)).findFirst();
+    if(source.isEmpty()){
+     store.log("Enrichment","No approved application source for: "+title);
+     continue;
+    }
+    var page=fetcher.fetch(notice.sourceUrl(),source.get());
+    if(!page.contentType().toLowerCase(Locale.ROOT).contains("html")){
+     store.log("Enrichment","Application source is not HTML: "+title);continue;
+    }
+    var doc=Jsoup.parse(new String(page.bytes(),StandardCharsets.UTF_8),page.finalUrl());
+    var linked=AdvertisementLinks.fromApplication(doc,fetcher,OfficialSources.ALL);
+    if(linked.isEmpty()){
+     store.log("Enrichment","No unique approved advertisement link on application page; checking recruitment indexes: "+title);
+     continue;
+    }
+    store.log("Enrichment","Advertisement link discovered on application page: "+title);
+    if(!enrichMatched(row,linked.get()))store.log("Enrichment","Linked advertisement not validated: "+title);
+   }catch(InterruptedException ex){throw ex;}
+   catch(Exception ex){store.log("Enrichment","Application link discovery failed for "+title+": "+describe(ex));}
   }
  }
  private Set<String> enrichApplicationsFromIndex(Document doc,OfficialSources.Source source)throws InterruptedException{
@@ -152,7 +178,7 @@ public class DiscoveryService {
    if(saved)store.log(match.source().name(),"Enriched pending draft using full official advertisement: "+notice.title());
    return saved;
   }catch(InterruptedException ex){throw ex;}
-  catch(Exception ex){store.log(match.source().name(),"Enrichment skipped: "+describe(ex));return false;}
+  catch(Exception ex){store.log(match.source().name(),"Enrichment skipped for "+notice.title()+": "+describe(ex));return false;}
  }
  private Set<String> enrichPendingSbi(Document index,OfficialSources.Source source)throws InterruptedException{
   Set<String> used=new HashSet<>();

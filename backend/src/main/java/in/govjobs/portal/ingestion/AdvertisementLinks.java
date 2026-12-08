@@ -58,6 +58,22 @@ final class AdvertisementLinks {
   }
   return matches.size()==1?Optional.of(new Match(source,matches.iterator().next(),"")):Optional.empty();
  }
+ /** Follow an explicitly labelled advertisement linked from a public application page.
+  * Only previously configured HTTPS hosts are accepted. Ambiguous matches are not guessed. */
+ static Optional<Match> fromApplication(Document doc,OfficialFetcher fetcher,List<OfficialSources.Source> sources){
+  Map<String,Match> matches=new LinkedHashMap<>();
+  for(var a:doc.select("a[href]")){
+   String url=a.absUrl("href").split("#",2)[0];
+   String label=AiExtractor.normalized(a.text());
+   String lower=label.toLowerCase(Locale.ROOT);
+   if(!lower.matches(".*(advertis|notification|detailed notice|recruitment notice).*")||!advertisement(url,label))continue;
+   var source=sources.stream().filter(s->fetcher.allowedUrl(url,s))
+    .sorted(Comparator.comparing(s->!sameHost(s.url(),url))).findFirst();
+   if(source.isEmpty())continue;
+   matches.putIfAbsent(url,new Match(source.get(),url,""));
+  }
+  return matches.size()==1?Optional.of(matches.values().iterator().next()):Optional.empty();
+ }
  private static boolean sameHost(String a,String b){
   try{return URI.create(a).getHost()!=null&&URI.create(a).getHost().equalsIgnoreCase(URI.create(b).getHost());}
   catch(RuntimeException e){return false;}
